@@ -1,0 +1,25 @@
+{
+  "dock_apps": [
+    "com.google.android.youtube.tv",
+    "com.netflix.ninja",
+    "tv.pluto.android",
+    "com.amazon.amazonvideo.livingroom",
+    "com.disney.disneyplus",
+    "com.wbd.stream"
+  ],
+  "hidden_apps": ["com.android.vending", "com.google.android.play.games", "com.google.android.videos"],
+  "dock_row": false,
+  "columns": 3,
+  "rows_below_dock": 1,
+  "always_show_names": true,
+  "background_color": "#000000",
+  "wallpaper": false,
+  "sky_intensity": 0,
+  "ambient_glow": false,
+  "app_glow": false,
+  "focus_overshoot": false,
+  "show_greeting": false,
+  "header_white": true,
+  "top_menu": true,
+  "module_cards": false
+}
