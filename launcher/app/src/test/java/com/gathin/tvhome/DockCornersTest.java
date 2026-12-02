@@ -23,7 +23,7 @@ public class DockCornersTest {
 
     @Test public void evenPaddingStaysPositiveAndBelowTheCellFromFourToSevenColumns() {
         for (int columns = 4; columns <= 7; columns++) {
-            int tile = AppAdapter.tileWidthPx(INNER, columns, DENSITY);
+            int tile = AppAdapter.tileWidthPx(INNER, columns, false, DENSITY);
             float gap = INNER / (float) columns - tile;
             float pad = DockDecoration.evenPaddingPx(INNER, columns, tile, Float.MAX_VALUE);
             assertEquals("columns " + columns, gap, pad, 0.001f);
