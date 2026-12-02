@@ -426,6 +426,12 @@
     <!-- Tiles per row in the grid; the dock always has this many slots. Tiles are 180dp wide at 4 columns and
          shrink to fit from 5 up (about 144dp at 5, 117dp at 6 on a 1080p TV). -->
     <integer name="columns">4</integer>
+    <!-- true: tiles grow past their 180dp design size to fill their column and the screen height the visible rows
+         leave (the dock and rows_below_dock rows, or the plain grid's first row and that many more), and the name
+         under each tile grows with it: a few large tiles, such as three columns for someone with low vision. From
+         5 columns nothing changes, as the tiles already shrink there. Off by default; a theme can set
+         "fill_tiles": true. -->
+    <bool name="fill_tiles">false</bool>
 
     <!-- Basic motion is on; advanced effects are opt-in in the launcher's own Settings screen. -->
     <bool name="animations">true</bool>

@@ -19,6 +19,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
+import android.util.TypedValue;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -103,14 +104,20 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     /**
      * Tile width for a grid of this inner width: the cell minus room for the focus zoom and the glass
-     * highlight, capped at the design size so 4 columns on a 1080p TV look exactly as before.
+     * highlight, capped at the design size so 4 columns on a 1080p TV look exactly as before. fill_tiles
+     * lifts the cap: the tile takes its whole cell.
      */
-    static int tileWidthPx(int innerWidthPx, int columns, float density) {
+    static int tileWidthPx(int innerWidthPx, int columns, boolean fill, float density) {
         int design = Math.round(DESIGN_W_DP * density);
         if (innerWidthPx <= 0 || columns <= 0) return design;
         int cell = innerWidthPx / columns;
         int fit = (int) ((cell - 12 * density) / FOCUS_SCALE);
-        return Math.max(Math.round(80 * density), Math.min(design, fit));
+        return Math.max(Math.round(80 * density), fill ? fit : Math.min(design, fit));
+    }
+
+    /** fill_tiles: how much the name under a tile grows with it; 1 at or under the design height, or with it off. */
+    static float nameScale(int tileHeightPx, boolean fill, float density) {
+        return fill ? Math.max(1f, tileHeightPx / (DESIGN_H_DP * density)) : 1f;
     }
 
     static int tileHeightPx(int tileWidthPx) {
@@ -119,12 +126,16 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     /** Height of one grid item: the tile, the name label under it and the item's own padding. */
     static int itemHeightPx(int tileHeightPx, float density) {
-        return itemHeightPx(tileHeightPx, true, density);
+        return itemHeightPx(tileHeightPx, true, false, density);
     }
 
-    /** The same for either layout: the plain grid (dock_row false) uses the compact spacing. */
-    static int itemHeightPx(int tileHeightPx, boolean dockRow, float density) {
-        return tileHeightPx + Math.round((dockRow ? ITEM_EXTRA_DP : COMPACT_ITEM_EXTRA_DP) * density);
+    /**
+     * The same for either layout: the plain grid (dock_row false) uses the compact spacing. With fill_tiles the
+     * name label (22dp, or 20dp in the plain grid) grows by nameScale.
+     */
+    static int itemHeightPx(int tileHeightPx, boolean dockRow, boolean fill, float density) {
+        return tileHeightPx + Math.round(((dockRow ? ITEM_EXTRA_DP : COMPACT_ITEM_EXTRA_DP)
+                + (dockRow ? 22 : 20) * (nameScale(tileHeightPx, fill, density) - 1)) * density);
     }
 
     /**
@@ -152,16 +163,22 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
      * the grid has a height, only the width counts, as before. Without this, 2 or 3 rows below the dock did not
      * fit: the dock was pushed to the top and its title drew over the clock. With dock_row false there is no band
      * or title to make room for: the first row plus rows_below_dock rows fit under a small top margin.
+     * fill_tiles: the height always counts, the name grows with a tile above the design height, and the tiles
+     * take the size that fits rather than stopping at MIN_HEIGHT_FIT and running off the bottom.
      */
     static int tileWidthPx(int innerWidthPx, int gridHeightPx, int columns, int rowsBelowDock, boolean dockTitle,
-                           boolean dockRow, float density) {
-        int w = tileWidthPx(innerWidthPx, columns, density);
-        if (gridHeightPx <= 0 || rowsBelowDock <= 0) return w;
+                           boolean dockRow, boolean fill, float density) {
+        int w = tileWidthPx(innerWidthPx, columns, fill, density);
+        if (gridHeightPx <= 0 || (rowsBelowDock <= 0 && !fill)) return w;
         float reserved = (dockRow ? DOCK_EXTRA_DP + BOTTOM_ROOM_DP + (dockTitle ? TITLE_ROOM_DP : 0)
                 : TOP_ROOM_DP + COMPACT_BOTTOM_ROOM_DP) * density;
         float perItem = (gridHeightPx - reserved) / (rowsBelowDock + 1);
         float tileH = perItem - (dockRow ? ITEM_EXTRA_DP : COMPACT_ITEM_EXTRA_DP) * density;
+        float design = DESIGN_H_DP * density, label = (dockRow ? 22 : 20) * density;
+        // Above the design height the label grows by tileH / design (itemHeightPx): solve perItem for that tileH.
+        if (fill && tileH > design) tileH = (tileH + label) / (1 + label / design);
         int byHeight = Math.round(tileH * DESIGN_W_DP / DESIGN_H_DP);
+        if (fill) return Math.max(Math.round(80 * density), Math.min(w, byHeight));
         // Shrink at most to MIN_HEIGHT_FIT of the width-only size. Below that the tiles look lost in their wide
         // columns (2 rows under a titled dock came out at 80dp); the rows that still don't fit run off the bottom
         // and scroll, and MainActivity keeps the title's room above the dock.
@@ -218,6 +235,8 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     private final Map<String, String> appLabels, appBanners;
     /** Every app tile is its icon on a card tinted from that icon, never its banner (config.xml, uniform_tiles). */
     private final boolean uniformTiles;
+    /** config fill_tiles: tiles and their names grow to fill the screen. */
+    private final boolean fillTiles;
     /** Packages drawn from their icon and name even when they have a banner (config.xml icon_tiles). */
     private final Set<String> iconTiles;
     private final List<Entry> items = new ArrayList<>();
@@ -248,6 +267,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         this.appLabels = cfg.appLabels;
         this.appBanners = cfg.appBanners;
         this.uniformTiles = cfg.uniformTiles;
+        this.fillTiles = cfg.fillTiles;
         // Tiles keep their identity across reload(), so a focused tile stays on its app instead of
         // its view being rebound to whatever app now sits in that slot.
         setHasStableIds(true);
@@ -415,7 +435,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         float density = parent.getResources().getDisplayMetrics().density;
         int width = parent.getWidth() > 0 ? parent.getWidth() : parent.getMeasuredWidth();
         int inner = width - parent.getPaddingLeft() - parent.getPaddingRight();
-        int w = tileWidthPx(inner, parent.getHeight(), dockSize, rowsBelowDock, dockTitle, dockRow, density), h = tileHeightPx(w);
+        int w = tileWidthPx(inner, parent.getHeight(), dockSize, rowsBelowDock, dockTitle, dockRow, fillTiles, density), h = tileHeightPx(w);
         View card = v.findViewById(R.id.card);
         ViewGroup.LayoutParams cardLp = card.getLayoutParams();
         cardLp.width = w;
@@ -431,6 +451,13 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             int pad = Math.round(4 * density);
             v.setPadding(v.getPaddingLeft(), pad, v.getPaddingRight(), pad);
         }
+        float s = nameScale(h, fillTiles, density);
+        if (s > 1f) {
+            // fill_tiles: the name under the tile grows with the tile (itemHeightPx), the one inside an icon tile below.
+            nameLp.height = Math.round(nameLp.height * s);
+            TextView n = (TextView) name;
+            n.setTextSize(TypedValue.COMPLEX_UNIT_PX, n.getTextSize() * s);
+        }
         name.setLayoutParams(nameLp);
         // A sideways row would stretch a match_parent item across the whole screen: give it a grid column's width.
         if (singleRow) v.getLayoutParams().width = inner / dockSize;
@@ -441,7 +468,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             iconLp.width = iconLp.height = Math.round(h * ICON_SHARE);
             iconLp.bottomMargin = 0;
             icon.setLayoutParams(iconLp);
-        } else if (h < Math.round(DESIGN_H_DP * density)) {
+        } else if (h < Math.round(DESIGN_H_DP * density) || s > 1f) {
             // Shrunk tiles (e.g. 5 or 6 columns): scale icon and bottom margin proportionally with tile height so the label does not overlap the icon.
             View icon = v.findViewById(R.id.icon);
             FrameLayout.LayoutParams iconLp = (FrameLayout.LayoutParams) icon.getLayoutParams();
@@ -449,8 +476,9 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             iconLp.width = iconLp.height = Math.round(48f * density * scale);
             iconLp.bottomMargin = Math.round(14f * density * scale);
             icon.setLayoutParams(iconLp);
-            View label = v.findViewById(R.id.label);
+            TextView label = v.findViewById(R.id.label);
             label.setPadding(label.getPaddingLeft(), label.getPaddingTop(), label.getPaddingRight(), Math.round(4f * density));
+            if (s > 1f) label.setTextSize(TypedValue.COMPLEX_UNIT_PX, label.getTextSize() * s);
         }
         return new Holder(v, listener, animations, advancedEffects, reducedMotion, restNameAlpha, focusOvershoot);
     }
