@@ -11,6 +11,7 @@
   "dock_row": false,
   "columns": 3,
   "rows_below_dock": 1,
+  "fill_tiles": true,
   "always_show_names": true,
   "background_color": "#000000",
   "wallpaper": false,
